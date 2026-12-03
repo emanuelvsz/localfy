@@ -93,6 +93,7 @@ constexpr const char *UI_INDEX = "/localfy/index.html";
 constexpr const char *META = "/localfy/meta.json";
 constexpr const char *META_TMP = "/localfy/meta.tmp";
 constexpr const char *HISTORY = "/localfy/history.csv";
+constexpr const char *HISTORY_TMP = "/localfy/history.tmp";
 }  // namespace path
 
 namespace sd {
@@ -102,6 +103,8 @@ constexpr uint32_t SD_FREQS_HZ[] = {20000000, 10000000, 4000000};
 // O player abre no maximo o audio e o historico ao mesmo tempo. O padrao (5)
 // reserva buffers que fazem falta ao Bluetooth.
 constexpr uint8_t SD_MAX_FILES = 2;
+// Buffer de leitura/escrita de cada arquivo aberto (o padrao do SD e 4 KB).
+constexpr size_t FILE_BUFFER = 512;
 constexpr size_t MAX_SONGS = 256;
 constexpr size_t MAX_NAME_LEN = 112;   // "Pasta do artista/arquivo.mp3"
 }  // namespace sd

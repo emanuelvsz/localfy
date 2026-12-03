@@ -40,9 +40,17 @@ void resetConverter() {
   s_carryLen = 0;
 }
 
-// Timeout curto: se o fone parar de consumir, nao prende a task.
+// Marca que o buffer encheu neste passo do decoder. Um passo gera varios
+// envios; se cada um esperasse o timeout, o passo levava segundos (5,5 s no
+// log) segurando a trava, e a troca de musica pelos botoes nao respondia.
+bool s_stalled = false;
+
+// Timeout curto: se o fone parar de consumir, nao prende a task. Depois do
+// primeiro envio que nao coube, o resto do passo e descartado sem esperar.
 size_t sendPcm(const void *data, size_t len) {
-  return xStreamBufferSend(s_buf, data, len, pdMS_TO_TICKS(100));
+  size_t sent = xStreamBufferSend(s_buf, data, len, s_stalled ? 0 : pdMS_TO_TICKS(100));
+  if (sent < len) s_stalled = true;
+  return sent;
 }
 
 // Destino do decoder: grava as amostras PCM no buffer circular.
@@ -136,6 +144,9 @@ volatile uint64_t s_frames = 0;
 // Ganho em Q15 (32768 = 100%). Curva quadratica: o ouvido percebe volume de
 // forma logaritmica, e assim a metade do knob soa como "metade".
 volatile int32_t s_gain = 32768;
+// Ganho usado no ultimo bloco enviado. Quando o volume muda, o bloco seguinte
+// vai deste valor ao novo aos poucos: um salto direto soa como estalo.
+int32_t s_lastGain = -1;
 
 volatile uint32_t s_gaps = 0;
 volatile uint32_t s_maxStepUs = 0;
@@ -152,6 +163,7 @@ void decoderTask(void *) {
       bool ok = player::isPlaying() && s_file && s_file.available();
       if (ok) {
         uint32_t t0 = micros();
+        s_stalled = false;
         s_copier.copy();
         uint32_t dt = micros() - t0;
         if (dt > s_maxStepUs) s_maxStepUs = dt;
@@ -188,6 +200,10 @@ pipeline::OpenResult pipeline::open(const String &path, bool isWav) {
     Serial.printf("[PLAY] nao abriu %s\n", path.c_str());
     return r;
   }
+  // O SD abre cada arquivo com um buffer de 4 KB. Com o Bluetooth ligado sobram
+  // ~20 KB, e esses 4 KB a cada troca de faixa fragmentavam a memoria ate o
+  // audio parar. O decoder ja le em blocos de 1 KB, entao 512 bytes bastam.
+  s_file.setBufferSize(cfg::sd::FILE_BUFFER);
   duration::Info info = isWav ? duration::ofWav(s_file) : duration::ofMp3(s_file);
   s_audioStart = info.audioStart;
   s_srcRate = info.sampleRate ? info.sampleRate : cfg::audio::SAMPLE_RATE;
@@ -260,11 +276,20 @@ void pipeline::fill(uint8_t *dst, size_t bytes) {
   if (!dst || bytes == 0) return;
   size_t got = s_buf ? xStreamBufferReceive(s_buf, dst, bytes, 0) : 0;
   s_frames += got / BYTES_PER_FRAME;
-  int32_t gain = s_gain;
-  if (gain < 32768) {
-    int16_t *s = reinterpret_cast<int16_t *>(dst);
-    for (size_t i = 0; i < got / 2; i++) s[i] = (int16_t)((s[i] * gain) >> 15);
+  int32_t target = s_gain;
+  int32_t from = s_lastGain < 0 ? target : s_lastGain;
+  int16_t *s = reinterpret_cast<int16_t *>(dst);
+  size_t frames = got / BYTES_PER_FRAME;
+  if (from != target && frames > 0) {
+    for (size_t f = 0; f < frames; f++) {
+      int32_t g = from + (target - from) * (int32_t)(f + 1) / (int32_t)frames;
+      s[2 * f] = (int16_t)((s[2 * f] * g) >> 15);
+      s[2 * f + 1] = (int16_t)((s[2 * f + 1] * g) >> 15);
+    }
+  } else if (target < 32768) {
+    for (size_t i = 0; i < got / 2; i++) s[i] = (int16_t)((s[i] * target) >> 15);
   }
+  if (frames > 0) s_lastGain = target;
   if (got < bytes) {
     memset(dst + got, 0, bytes - got);
     if (player::isPlaying()) s_gaps++;   // buffer vazio durante a musica = engasgo

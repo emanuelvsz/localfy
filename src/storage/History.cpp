@@ -47,6 +47,7 @@ void history::append(const String &file, uint32_t listenedSecs, uint32_t duratio
     Serial.println("[HIST] falha ao abrir");
     return;
   }
+  f.setBufferSize(cfg::sd::FILE_BUFFER);   // sem o buffer de 4 KB (ver AudioPipeline)
 
   // Sem artista cadastrado, vale o nome da pasta ("Sabrina Carpenter/...").
   String artist = m ? m->artist : String("");
@@ -66,6 +67,46 @@ void history::append(const String &file, uint32_t listenedSecs, uint32_t duratio
   f.flush();
   f.close();
   Serial.printf("[HIST] %s (%lus)\n", file.c_str(), (unsigned long)listenedSecs);
+  timeutil::save();   // ultima hora conhecida, para o proximo boot sem relogio
+}
+
+int history::dateUndated(time_t epoch) {
+  File in = SD.open(cfg::path::HISTORY, FILE_READ);
+  if (!in) return 0;
+  // Linha sem relogio: comeca com timestamp 0 e data vazia.
+  const char *undated = "0,\"\",";
+  struct tm tmv;
+  localtime_r(&epoch, &tmv);
+  char dt[24];
+  strftime(dt, sizeof(dt), "%Y-%m-%d %H:%M:%S", &tmv);
+  String prefix = String((unsigned long)epoch) + "," + csvEscape(dt) + ",";
+
+  File out = SD.open(cfg::path::HISTORY_TMP, FILE_WRITE);
+  if (!out) {
+    in.close();
+    return 0;
+  }
+  int changed = 0;
+  while (in.available()) {
+    String line = in.readStringUntil('\n');
+    if (line.endsWith("\r")) line.remove(line.length() - 1);
+    if (line.isEmpty()) continue;
+    if (line.startsWith(undated)) {
+      out.print(prefix + line.substring(strlen(undated)) + "\n");
+      changed++;
+    } else {
+      out.print(line + "\n");   // mesmo fim de linha do append()
+    }
+  }
+  in.close();
+  out.close();
+  if (changed) {
+    SD.remove(cfg::path::HISTORY);
+    SD.rename(cfg::path::HISTORY_TMP, cfg::path::HISTORY);
+  } else {
+    SD.remove(cfg::path::HISTORY_TMP);
+  }
+  return changed;
 }
 
 bool history::parseLine(const String &line, String (&fields)[COLUMNS]) {

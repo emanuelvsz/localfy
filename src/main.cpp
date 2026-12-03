@@ -26,6 +26,7 @@
 #include "core/BootMode.h"
 #include "core/Diagnostics.h"
 #include "core/Lock.h"
+#include "core/TimeUtil.h"
 #include "net/WifiLink.h"
 #include "storage/History.h"
 #include "storage/Library.h"
@@ -101,6 +102,7 @@ void setup() {
   Serial.println("\n=== Localfy ===");
   diag::logResetReason();
 
+  timeutil::restore();   // antes do historico: as escutas precisam de data
   lock::begin();
   esp_task_wdt_init(cfg::sys::WATCHDOG_TIMEOUT_S, true);
   esp_task_wdt_add(NULL);

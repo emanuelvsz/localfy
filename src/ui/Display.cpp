@@ -18,7 +18,52 @@ using cfg::oled::WIDTH;
 constexpr int CHAR_W = 6;                 // largura de um caractere no tamanho 1
 constexpr int LINE_CHARS = WIDTH / CHAR_W;   // 21 caracteres por linha
 
+#ifdef LOCALFY_OLED_MIRROR
+// Espelho do OLED: cada quadro desenhado tambem vai pela serial, e o
+// tools/oled_espelho.py mostra a tela no PC. Funciona mesmo sem o display
+// ligado (o buffer e alocado aqui e o I2C so e usado se ele existir).
+class MirrorOled : public Adafruit_SSD1306 {
+ public:
+  using Adafruit_SSD1306::Adafruit_SSD1306;
+
+  bool begin(bool hardware) {
+    hardware_ = hardware;
+    if (hardware) return Adafruit_SSD1306::begin(SSD1306_SWITCHCAPVCC, cfg::oled::ADDRESS);
+    buffer = (uint8_t *)calloc(1, BYTES);
+    return buffer != nullptr;
+  }
+
+  void invertDisplay(bool i) {
+    inverted_ = i;
+    if (hardware_) Adafruit_SSD1306::invertDisplay(i);
+  }
+
+  // Formato: "#FB" + 1 byte (1 = invertido) + 1024 bytes do buffer + "\n".
+  // So envia quando o quadro muda: a 115200 baud cada um leva ~90 ms.
+  void display() {
+    if (hardware_) Adafruit_SSD1306::display();
+    uint32_t sum = inverted_;
+    for (int i = 0; i < BYTES; i++) sum = sum * 31 + buffer[i];
+    if (sum == lastSum_) return;
+    lastSum_ = sum;
+    uint8_t frame[3 + 1 + BYTES + 1];
+    memcpy(frame, "#FB", 3);
+    frame[3] = inverted_;
+    memcpy(frame + 4, buffer, BYTES);
+    frame[sizeof(frame) - 1] = '\n';
+    Serial.write(frame, sizeof(frame));
+  }
+
+ private:
+  static constexpr int BYTES = cfg::oled::WIDTH * cfg::oled::HEIGHT / 8;
+  bool hardware_ = false;
+  bool inverted_ = false;
+  uint32_t lastSum_ = 0xFFFFFFFF;
+};
+MirrorOled s_oled(cfg::oled::WIDTH, cfg::oled::HEIGHT, &Wire, -1);
+#else
 Adafruit_SSD1306 s_oled(cfg::oled::WIDTH, cfg::oled::HEIGHT, &Wire, -1);
+#endif
 bool s_ok = false;
 
 // ---------------------------------------------------------------------------
@@ -328,6 +373,12 @@ bool display::begin() {
   // aparelho nunca chegaria a subir o resto.
   Wire.beginTransmission(cfg::oled::ADDRESS);
   bool present = Wire.endTransmission() == 0;
+#ifdef LOCALFY_OLED_MIRROR
+  Serial.printf("[OLED] espelho na serial ligado (display %s)\n", present ? "presente" : "ausente");
+  s_ok = s_oled.begin(present);
+  s_oled.setTextColor(SSD1306_WHITE);
+  return s_ok;
+#else
   if (!present) {
     Serial.println("[OLED] nao detectado no barramento I2C");
     return false;
@@ -336,6 +387,7 @@ bool display::begin() {
   if (!s_ok) Serial.println("[OLED] detectado mas begin() falhou");
   s_oled.setTextColor(SSD1306_WHITE);
   return s_ok;
+#endif
 }
 
 void display::showSplash(Mode mode) {

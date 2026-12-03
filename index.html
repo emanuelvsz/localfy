@@ -505,35 +505,6 @@
       .folders .new {
         color: var(--green);
       }
-      .queue {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 10px;
-        background: var(--card2);
-        border-radius: 12px;
-        padding: 10px 14px;
-        margin: 0 0 12px;
-        font-size: 13px;
-        color: var(--txt2);
-      }
-      .queue b {
-        color: var(--txt);
-      }
-      .queue select {
-        background: var(--card);
-        color: var(--txt);
-        border-radius: 6px;
-        padding: 6px 8px;
-        font-size: 13px;
-        border: 1px solid var(--line);
-      }
-      .queue label {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        cursor: pointer;
-      }
       .tag.fold {
         background: var(--card3);
         color: var(--txt);
@@ -1128,12 +1099,6 @@
               </label>
             </div>
             <div class="tabs folders" id="folders"></div>
-            <div class="queue">
-              <b>Fila do aparelho</b>
-              <select id="qFolder" title="De qual pasta vem a próxima música"></select>
-              <label><input type="checkbox" id="qShuffle" /> Aleatório</label>
-              <span style="font-size: 11px">vale no modo Bluetooth</span>
-            </div>
             <div class="songs" id="songs"></div>
           </section>
 
@@ -1701,7 +1666,6 @@
             d.folders || [...new Set(S.songs.map((s) => s.folder).filter(Boolean))].sort();
           if (S.folder && S.folder !== "/" && !S.folders.includes(S.folder)) S.folder = null;
           renderFolders();
-          renderQueue();
           renderSongs();
         } catch (e) {
           toast("Falha ao listar músicas", true);
@@ -1844,46 +1808,6 @@
           toast("Pasta criada");
         } catch (e) {
           toast("Falha ao criar a pasta", true);
-        }
-      }
-
-      function renderQueue() {
-        const sel = $("#qFolder");
-        sel.textContent = "";
-        const opts = [["", "Todas as músicas"]];
-        if (S.songs.some((s) => !s.folder) && S.folders.length) opts.push(["/", "Sem pasta"]);
-        for (const f of S.folders) opts.push([f, f]);
-        for (const [v, label] of opts) {
-          const o = el("option");
-          o.value = v;
-          o.textContent = label;
-          sel.appendChild(o);
-        }
-        sel.value = S.queue.folder;
-        if (sel.value !== S.queue.folder) sel.value = "";
-        $("#qShuffle").checked = !!S.queue.shuffle;
-      }
-
-      async function loadQueue() {
-        try {
-          S.queue = await api("/api/queue");
-          renderQueue();
-        } catch (e) {}
-      }
-
-      async function saveQueue() {
-        const q = { folder: $("#qFolder").value, shuffle: $("#qShuffle").checked };
-        try {
-          await post("/api/queue", q);
-          S.queue = q;
-          toast(
-            "Fila: " +
-              (q.folder === "" ? "todas" : q.folder === "/" ? "sem pasta" : q.folder) +
-              (q.shuffle ? ", aleatório" : ""),
-          );
-        } catch (e) {
-          toast("Falha ao salvar a fila", true);
-          renderQueue();
         }
       }
 
@@ -2224,6 +2148,7 @@
       async function loadMonthly(back) {
         S.month = back == null ? S.month || 0 : back;
         try {
+          await S.clockReady;
           const d = await post("/api/stats-monthly", { month: S.month });
           S.monthly = d;
           renderMonthly(d);
@@ -2460,6 +2385,7 @@
         btn.textContent = "Gerando…";
         btn.disabled = true;
         try {
+          await S.clockReady;
           const d = S.monthly || (await post("/api/stats-monthly", { month: S.month || 0 }));
           if (!d.plays) {
             toast("Nenhuma escuta neste mes", true);
@@ -2581,8 +2507,10 @@
       (function init() {
         // A rede do Localfy nao tem internet: a hora do celular acerta o relogio
         // do aparelho, para o historico ter data.
-        if (!MOCK)
-          post("/api/time", { epoch: Math.floor(Date.now() / 1000) }).catch(() => {});
+        // O resumo do mes espera por isso: antes da hora certa ele responde 503.
+        S.clockReady = MOCK
+          ? Promise.resolve()
+          : post("/api/time", { epoch: Math.floor(Date.now() / 1000) }).catch(() => {});
 
         // upload
         const drop = $("#drop"),
@@ -2609,11 +2537,6 @@
         });
         window.addEventListener("dragover", (e) => e.preventDefault());
         window.addEventListener("drop", (e) => e.preventDefault());
-
-        // fila do aparelho
-        $("#qFolder").onchange = saveQueue;
-        $("#qShuffle").onchange = saveQueue;
-        loadQueue();
 
         // filters
         $("#tabs").onclick = (e) => {

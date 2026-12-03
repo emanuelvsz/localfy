@@ -21,6 +21,8 @@ bool sample() {
   if (s_applied >= 0 && abs(v - s_applied) < POT_DEADBAND && v != 0 && v != 100) return false;
   s_applied = v;
   player::setVolume((uint8_t)v);
+  // Leitura bruta junto: no fim do curso tem que passar de POT_RAW_MAX (4000).
+  Serial.printf("[VOL] %d%% (leitura %d de 4095)\n", v, (int)s_smoothed);
   return true;
 }
 }  // namespace

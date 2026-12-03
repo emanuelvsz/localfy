@@ -123,8 +123,10 @@ bool player::play(int index) {
 
 namespace {
 bool openTrack(int index) {
-  flushScrobble();
+  // Fecha a faixa antes de gravar o historico: os dois arquivos abertos juntos
+  // tiravam do Bluetooth a memoria que ele usa para montar os pacotes.
   pipeline::close();
+  flushScrobble();
 
   String name = library::nameOf(index);
   s_isWav = library::extension(name) == "wav";
@@ -183,8 +185,8 @@ void player::onLibraryChanged() {
 }
 
 void player::stop() {
-  flushScrobble();
   pipeline::close();
+  flushScrobble();
   s_playing = false;
   s_index = -1;
   s_durationSecs = s_sizeBytes = 0;

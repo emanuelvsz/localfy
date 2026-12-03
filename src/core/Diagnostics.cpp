@@ -51,8 +51,11 @@ void diag::tick() {
   last = millis();
 
   if (player::isPlaying()) logAudio();
-  Serial.printf("[LOOP] vivo t=%lus bt=%d wifi=%s heap=%u maior=%u\n",
+  // "minimo": o menor heap livre desde o boot. Perto de zero, a pilha Bluetooth
+  // ficou sem memoria em algum momento e o audio para.
+  Serial.printf("[LOOP] vivo t=%lus bt=%d wifi=%s heap=%u maior=%u minimo=%u\n",
                 (unsigned long)(millis() / 1000), (int)bluetooth::state(),
                 WiFi.isConnected() ? "ok" : "--", (unsigned)ESP.getFreeHeap(),
-                (unsigned)largestFreeBlock());
+                (unsigned)largestFreeBlock(),
+                (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
 }

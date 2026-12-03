@@ -153,15 +153,12 @@ void routes::registerStats(AsyncWebServer &server) {
       http::sendError(req, 400, "hora invalida");
       return;
     }
-    timeval tv{epoch, 0};
-    settimeofday(&tv, nullptr);
-    // Fuso fixo de Config.h, no formato POSIX ("<-03>3" para UTC-3).
-    char tz[16];
-    int h = (int)(cfg::net::GMT_OFFSET_SEC / 3600);
-    snprintf(tz, sizeof(tz), "<%+03d>%d", h, -h);
-    setenv("TZ", tz, 1);
-    tzset();
+    timeutil::set(epoch);
     Serial.printf("[TIME] relogio acertado pela interface (%ld)\n", epoch);
+    // Escutas gravadas sem relogio ficam com a data de agora: sem isso nunca
+    // entravam no resumo do mes.
+    int dated = history::dateUndated(epoch);
+    if (dated > 0) Serial.printf("[HIST] %d escutas sem data receberam a data de hoje\n", dated);
     http::sendOk(req);
   });
 
